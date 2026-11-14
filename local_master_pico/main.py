@@ -2,22 +2,15 @@ from time import sleep, ticks_ms, ticks_diff
 #import network
 #from credentials import WIFI_SSID, WIFI_PASSWORD
 #import socket
-from udp_post import flow, initialize_udp_post, close_udp_post, check_commands, send_command_ack, close_command_socket
+from udp_post import post, initialize_udp_post, close_udp_post, check_commands, send_command_ack, close_command_socket
 from machine import Pin
 from water_storage import save_total_pulses, load_total_pulses
 from timersmanager import TimersManager
-
+from led_control import led_messages, led_on, led_off, led_set_mode
 # ****************************  MAIN LOOP  *********************************
-led = Pin(22, Pin.OUT)
 
-def led_on():
-    led.on()
-
-def led_off():
-    led.off()
-
-led_on()        
-sleep(2)
+def led_state_error_mode():
+    led_on()
 
 #led = Pin("LED", Pin.OUT)  # on board LED
 
@@ -52,7 +45,7 @@ def post_if_changed(message):
         payload["total_gallons"] = current_gallons
         payload["total_pulses"]  = total_pulses
         payload["flow_rate"] = flow_rate
-        flow(payload, led_state_error_mode)
+        post(payload, led_state_error_mode)
         print("POST finished:", message, ticks_ms())   
         print()
 
@@ -81,22 +74,20 @@ def flow_detection_state_machine():
             state = WET_STATE
             last_drip = total_pulses
             led_set_mode(2)
-            flow({"flow_detector":"wet"}, led_state_error_mode)
+            post({"flow_detector":"wet"}, led_state_error_mode)
             print("Going to: WET_STATE")
 
     elif state == WET_STATE:
         if total_pulses == last_drip:
             state = DRY_STATE
             led_set_mode(1)
-            flow({"flow_detector":"dry"}, led_state_error_mode)
+            post({"flow_detector":"dry"}, led_state_error_mode)
             print("Going to: DRY_STATE")
         else:
             last_drip = total_pulses
 
-
-
-
-
+led_on()        
+sleep(2)
 
 total_pulses = load_total_pulses()
 PULSES_PER_GALLON = 450 * 3.78541   # (450 pulses/Liter) (3.78541 Liters/Gallon) 
@@ -110,12 +101,9 @@ last_posted_flow_rate = None
 PULSES_PER_GALLON = 450 * 3.78541   # (450 pulses/Liter) (3.78541 Liters/Gallon) 
 
 initialize_udp_post()
-
-
-print("version 6")
 METER_ID = "meter_1"
 SESSION_ID = "ss1"
-debug_string = "initially no errors"
+debug_string = "no errors"
 packet_number = 0
 payload = {
     "meter_id": METER_ID,
@@ -127,85 +115,27 @@ payload = {
 }
 
 initialize_edge_isr()
-testit = True
-
 last_total_gallons = total_gallons
 last_flow_time = ticks_ms()
 flow_rate = 0.0
 last_flow_rate = 0.0
 FLOW_RATE_TOLERANCE = 0.01
 
-post_update_timer = TimersManager()
-post_update_timer.Start("post_it",3000) 
-post_update_timer.Start("flow_rate",60000)  
-post_update_timer.Start("tester",15000)  
-post_update_timer.Start("flow_detection",1000) 
-post_update_timer.Start("heartbeat", 10000) 
+module_timers = TimersManager()
+module_timers.Start("post_it",3000) 
+module_timers.Start("flow_rate",60000)  
+module_timers.Start("tester",15000)  
+module_timers.Start("flow_detection",1000) 
+module_timers.Start("heartbeat", 10000) 
 
+post({"meter_id":"meter_1", "heartbeat":"1"}, led_state_error_mode)
 
-
-
-#led = Pin(22, Pin.OUT)
-#led = Pin("LED", Pin.OUT)  # on board LED
-ON_STATE = 0
-OFF_STATE = 1
-CYCLE_STATE = 2
-#led.on()
-led_state = ON_STATE
-post_update_timer.Start("led_on", 250) 
-post_update_timer.Start("led_off", 250)
-post_update_timer.Start("led_cycle", 3000) 
-led_mode = 1
-cycle_counter = led_mode
-def led_messages():
-    global led_state, cycle_counter
-
-    if led_state == ON_STATE:
-        if post_update_timer.Expired("led_on"):
-            led.off()
-            post_update_timer.ReStart("led_off")
-            led_state = OFF_STATE
-
-    elif led_state == OFF_STATE:
-        if post_update_timer.Expired("led_off"):
-            cycle_counter -= 1
-            if (cycle_counter == 0):
-                cycle_counter = led_mode
-                post_update_timer.ReStart("led_cycle")
-                led_state = CYCLE_STATE
-            else:
-                led.on()
-                post_update_timer.ReStart("led_on")
-                led_state = ON_STATE
-
-    else:  # must be cycle state
-        if post_update_timer.Expired("led_cycle"):
-            led.on()
-            post_update_timer.ReStart("led_on")
-            led_state = ON_STATE
-
-
-    return 0
-
-def led_set_mode(mode):
-    global led_mode
-    led_mode = mode
-
-def led_state_error_mode():
-    led.on()
-
-flow({"meter_id":"meter_1", "heartbeat":"1"}, led_state_error_mode)
-print("READY!!!!!!!!!!!!!!!")
 # ****************************  MAIN LOOP  ********************************* 
 try:
     while True:
-
-# -----------------------------------
-    # Calculate flow rate every 60 seconds
-    # -----------------------------------
         led_messages()
-        if post_update_timer.Expired("flow_rate"):
-            post_update_timer.ReStart("flow_rate")
+        if module_timers.Expired("flow_rate"):
+            module_timers.ReStart("flow_rate")   # Calculate flow rate every 60 seconds
             now = ticks_ms()
             total_gallons = convert_to_gallons(total_pulses)
             elapsed_ms = ticks_diff(now, last_flow_time)
@@ -216,19 +146,19 @@ try:
             last_flow_time = now
             post_if_changed("60secPost:")
 
-        if post_update_timer.Expired("post_it"):
-            post_update_timer.ReStart("post_it")
+        if module_timers.Expired("post_it"):
+            module_timers.ReStart("post_it")
             save_if_changed()
             post_if_changed("3secPost:")
 
-        if post_update_timer.Expired("flow_detection"):
-            post_update_timer.ReStart("flow_detection")
+        if module_timers.Expired("flow_detection"):
+            module_timers.ReStart("flow_detection")
             flow_detection_state_machine()
 
-        if post_update_timer.Expired("heartbeat"):
-            post_update_timer.ReStart("heartbeat")
+        if module_timers.Expired("heartbeat"):
+            module_timers.ReStart("heartbeat")
             print("sending heartbeat")
-            flow({"meter_id":"meter_1", "heartbeat":"1"}, led_state_error_mode)
+            post({"meter_id":"meter_1", "heartbeat":"1"}, led_state_error_mode)
 
         command = check_commands()
         if command is not None:
@@ -237,14 +167,6 @@ try:
                 reset_meter_pulse_count()
                 print("Sending: Reset command acknowledged")
                 send_command_ack("RESET_OK")
-
-
-
-        # if post_update_timer.Expired("tester"):
-        #     post_update_timer.ReStart("tester")
-        #     total_pulses += 1703/4
-
-
 
 except KeyboardInterrupt:
     print("\nCtrl+C received - stopping program")

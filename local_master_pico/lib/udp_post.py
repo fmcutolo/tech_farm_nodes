@@ -76,7 +76,7 @@ def create_command_socket():
     command_socket.bind(("0.0.0.0", COMMAND_PORT))
     command_socket.setblocking(False)
     return command_socket
-
+ 
 def initialize_udp_post():
     global the_socket, command_socket
     initialize_start_time()
@@ -87,7 +87,7 @@ def initialize_udp_post():
 def close_udp_post():
     close_socket(the_socket)
 
-def flow(a_payload, error_callback):
+def post(a_payload, error_callback):
     global packet_number, the_socket
     while True:
         if the_socket is None:
