@@ -8,6 +8,18 @@ from water_storage import save_total_pulses, load_total_pulses
 from timersmanager import TimersManager
 
 # ****************************  MAIN LOOP  *********************************
+led = Pin(22, Pin.OUT)
+
+def led_on():
+    led.on()
+
+def led_off():
+    led.off()
+
+led_on()        
+sleep(2)
+
+#led = Pin("LED", Pin.OUT)  # on board LED
 
 # Interrupt Service Routine
 def edge_isr(pin):
@@ -40,7 +52,7 @@ def post_if_changed(message):
         payload["total_gallons"] = current_gallons
         payload["total_pulses"]  = total_pulses
         payload["flow_rate"] = flow_rate
-        flow(payload)
+        flow(payload, led_state_error_mode)
         print("POST finished:", message, ticks_ms())   
         print()
 
@@ -68,13 +80,15 @@ def flow_detection_state_machine():
         if total_pulses > last_drip:
             state = WET_STATE
             last_drip = total_pulses
-            flow({"flow_detector":"wet"})
+            led_set_mode(2)
+            flow({"flow_detector":"wet"}, led_state_error_mode)
             print("Going to: WET_STATE")
 
     elif state == WET_STATE:
         if total_pulses == last_drip:
             state = DRY_STATE
-            flow({"flow_detector":"dry"})
+            led_set_mode(1)
+            flow({"flow_detector":"dry"}, led_state_error_mode)
             print("Going to: DRY_STATE")
         else:
             last_drip = total_pulses
@@ -121,9 +135,6 @@ flow_rate = 0.0
 last_flow_rate = 0.0
 FLOW_RATE_TOLERANCE = 0.01
 
-
-flow({"meter_id":"meter_1", "heartbeat":"1"})
-
 post_update_timer = TimersManager()
 post_update_timer.Start("post_it",3000) 
 post_update_timer.Start("flow_rate",60000)  
@@ -131,13 +142,68 @@ post_update_timer.Start("tester",15000)
 post_update_timer.Start("flow_detection",1000) 
 post_update_timer.Start("heartbeat", 10000) 
 
-# ****************************  MAIN LOOP  *********************************
+
+
+
+#led = Pin(22, Pin.OUT)
+#led = Pin("LED", Pin.OUT)  # on board LED
+ON_STATE = 0
+OFF_STATE = 1
+CYCLE_STATE = 2
+#led.on()
+led_state = ON_STATE
+post_update_timer.Start("led_on", 250) 
+post_update_timer.Start("led_off", 250)
+post_update_timer.Start("led_cycle", 3000) 
+led_mode = 1
+cycle_counter = led_mode
+def led_messages():
+    global led_state, cycle_counter
+
+    if led_state == ON_STATE:
+        if post_update_timer.Expired("led_on"):
+            led.off()
+            post_update_timer.ReStart("led_off")
+            led_state = OFF_STATE
+
+    elif led_state == OFF_STATE:
+        if post_update_timer.Expired("led_off"):
+            cycle_counter -= 1
+            if (cycle_counter == 0):
+                cycle_counter = led_mode
+                post_update_timer.ReStart("led_cycle")
+                led_state = CYCLE_STATE
+            else:
+                led.on()
+                post_update_timer.ReStart("led_on")
+                led_state = ON_STATE
+
+    else:  # must be cycle state
+        if post_update_timer.Expired("led_cycle"):
+            led.on()
+            post_update_timer.ReStart("led_on")
+            led_state = ON_STATE
+
+
+    return 0
+
+def led_set_mode(mode):
+    global led_mode
+    led_mode = mode
+
+def led_state_error_mode():
+    led.on()
+
+flow({"meter_id":"meter_1", "heartbeat":"1"}, led_state_error_mode)
+print("READY!!!!!!!!!!!!!!!")
+# ****************************  MAIN LOOP  ********************************* 
 try:
     while True:
 
 # -----------------------------------
     # Calculate flow rate every 60 seconds
     # -----------------------------------
+        led_messages()
         if post_update_timer.Expired("flow_rate"):
             post_update_timer.ReStart("flow_rate")
             now = ticks_ms()
@@ -162,8 +228,7 @@ try:
         if post_update_timer.Expired("heartbeat"):
             post_update_timer.ReStart("heartbeat")
             print("sending heartbeat")
-            flow({"meter_id":"meter_1", "heartbeat":"1"})
-
+            flow({"meter_id":"meter_1", "heartbeat":"1"}, led_state_error_mode)
 
         command = check_commands()
         if command is not None:
@@ -185,6 +250,8 @@ except KeyboardInterrupt:
     print("\nCtrl+C received - stopping program")
 
 finally:
+    print("Cleaning up resources, turning led off")
+    led_off()
     print("Cleaning up resources")
     close_udp_post() 
     close_command_socket()

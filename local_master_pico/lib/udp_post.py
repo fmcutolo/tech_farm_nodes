@@ -87,7 +87,7 @@ def initialize_udp_post():
 def close_udp_post():
     close_socket(the_socket)
 
-def flow(a_payload):
+def flow(a_payload, error_callback):
     global packet_number, the_socket
     while True:
         if the_socket is None:
@@ -121,6 +121,7 @@ def flow(a_payload):
 
         except (OSError, ValueError) as e:
             print("stage:",stage,"  UDP error:", e)
+            error_callback()
             if not wlan.isconnected():
                 close_socket(the_socket) #returns None
                 connect_to_wifi()
