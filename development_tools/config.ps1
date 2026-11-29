@@ -1,1 +1,1 @@
-$port = "COM17"
+$port = "COM23"

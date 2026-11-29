@@ -7,6 +7,8 @@ from machine import Pin
 from water_storage import save_total_pulses, load_total_pulses
 from timersmanager import TimersManager
 from led_control import led_messages, led_on, led_off, led_set_mode
+from power.tools_power import GetVsys
+
 # ****************************  MAIN LOOP  *********************************
 
 def led_state_error_mode():
@@ -42,9 +44,10 @@ def post_if_changed(message):
     if (current_pulses != last_posted_pulses) or (last_posted_flow_rate is None) or (abs(flow_rate - last_posted_flow_rate) > FLOW_RATE_TOLERANCE):
         current_gallons = convert_to_gallons(current_pulses)
         print("POST starting:", message, ticks_ms())
+        payload["meter_id"]      = METER_ID
         payload["total_gallons"] = current_gallons
         payload["total_pulses"]  = total_pulses
-        payload["flow_rate"] = flow_rate
+        payload["flow_rate"]     = flow_rate
         post(payload, led_state_error_mode)
         print("POST finished:", message, ticks_ms())   
         print()
@@ -74,14 +77,14 @@ def flow_detection_state_machine():
             state = WET_STATE
             last_drip = total_pulses
             led_set_mode(2)
-            post({"flow_detector":"wet"}, led_state_error_mode)
+            post({"meter_id":METER_ID, "flow_detector":"wet"}, led_state_error_mode)
             print("Going to: WET_STATE")
 
     elif state == WET_STATE:
         if total_pulses == last_drip:
             state = DRY_STATE
             led_set_mode(1)
-            post({"flow_detector":"dry"}, led_state_error_mode)
+            post({"meter_id":METER_ID, "flow_detector":"dry"}, led_state_error_mode)
             print("Going to: DRY_STATE")
         else:
             last_drip = total_pulses
@@ -127,14 +130,14 @@ module_timers.Start("flow_rate",60000)
 module_timers.Start("tester",15000)  
 module_timers.Start("flow_detection",1000) 
 module_timers.Start("heartbeat", 10000) 
-
-post({"meter_id":"meter_1", "heartbeat":"1"}, led_state_error_mode)
+voltage = GetVsys()
+post({"meter_id" : METER_ID, "heartbeat":"1"}, led_state_error_mode)
 
 # ****************************  MAIN LOOP  ********************************* 
 try:
     while True:
         led_messages()
-        if module_timers.Expired("flow_rate"):
+        if  module_timers.Expired("flow_rate"):
             module_timers.ReStart("flow_rate")   # Calculate flow rate every 60 seconds
             now = ticks_ms()
             total_gallons = convert_to_gallons(total_pulses)
@@ -157,8 +160,17 @@ try:
 
         if module_timers.Expired("heartbeat"):
             module_timers.ReStart("heartbeat")
+            voltage = GetVsys()
+            debug_string = f"vsys voltage: {voltage} V"
+            print("debug_string: ",debug_string)
             print("sending heartbeat")
-            post({"meter_id":"meter_1", "heartbeat":"1"}, led_state_error_mode)
+            post({"meter_id": METER_ID, "heartbeat":"1"}, led_state_error_mode)
+            post({
+                    "meter_id"    : METER_ID, 
+                    "message_type": "diagnostics",
+                    "vsys_voltage": "4.6",
+                    "wifi_rssi"   : -97
+                    }, led_state_error_mode)
 
         command = check_commands()
         if command is not None:
