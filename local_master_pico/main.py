@@ -8,6 +8,7 @@ from water_storage import save_total_pulses, load_total_pulses
 from timersmanager import TimersManager
 from led_control import led_messages, led_on, led_off, led_set_mode
 from power.tools_power import GetVsys
+from valve_control import Valve
 
 # ****************************  MAIN LOOP  *********************************
 
@@ -125,7 +126,7 @@ last_flow_rate = 0.0
 FLOW_RATE_TOLERANCE = 0.01
 
 module_timers = TimersManager()
-module_timers.Start("post_it",3000) 
+module_timers.Start("post_it",3000)  
 module_timers.Start("flow_rate",60000)  
 module_timers.Start("tester",15000)  
 module_timers.Start("flow_detection",1000) 
@@ -133,10 +134,13 @@ module_timers.Start("heartbeat", 10000)
 voltage = GetVsys()
 post({"meter_id" : METER_ID, "heartbeat":"1"}, led_state_error_mode)
 
+valve1 = Valve()
+
 # ****************************  MAIN LOOP  ********************************* 
 try:
     while True:
-        led_messages()
+        led_messages()   # led state machine
+        valve1.process() # valve state machine
         if  module_timers.Expired("flow_rate"):
             module_timers.ReStart("flow_rate")   # Calculate flow rate every 60 seconds
             now = ticks_ms()
@@ -179,6 +183,16 @@ try:
                 reset_meter_pulse_count()
                 print("Sending: Reset command acknowledged")
                 send_command_ack("RESET_OK")
+
+            elif command == "OPEN_VALVE":
+                print("OPEN_VALVE command received")
+                valve1.control_on()
+                send_command_ack("VALVE_OPEN_OK")
+
+            elif command == "CLOSE_VALVE":
+                print("CLOSE_VALVE command received")
+                valve1.control_off()
+                send_command_ack("VALVE_CLOSE_OK")                
 
 except KeyboardInterrupt:
     print("\nCtrl+C received - stopping program")
