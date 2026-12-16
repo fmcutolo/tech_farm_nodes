@@ -9,7 +9,7 @@ from timersmanager import TimersManager
 from led_control import led_messages, led_on, led_off, led_set_mode
 from power.tools_power import GetVsys
 from valve_control import Valve
-
+from temperature import Temperature
 # ****************************  MAIN LOOP  *********************************
 
 def led_state_error_mode():
@@ -90,6 +90,21 @@ def flow_detection_state_machine():
         else:
             last_drip = total_pulses
 
+expected_temp_sensors = {  "board":   "28ff2997b117058e",
+                           "outdoor": "28ff0ad4b117040e"
+                        }
+
+temperatures = Temperature(expected_temp_sensors)
+number_of_sensors, message = temperatures.look_for_temperature_sensors()
+if number_of_sensors == len(expected_temp_sensors):
+    print("Expected sensors found")
+else:
+    print(f"Found {number_of_sensors} temperature sensor(s), expected {len(expected_temp_sensors)}")    
+
+
+
+
+
 led_on()        
 sleep(2)
 
@@ -131,6 +146,7 @@ module_timers.Start("flow_rate",60000)
 module_timers.Start("tester",15000)  
 module_timers.Start("flow_detection",1000) 
 module_timers.Start("heartbeat", 10000) 
+
 voltage = GetVsys()
 post({"meter_id" : METER_ID, "heartbeat":"1"}, led_state_error_mode)
 
@@ -141,6 +157,8 @@ try:
     while True:
         led_messages()   # led state machine
         valve1.process() # valve state machine
+        temperatures.state_machine()
+
         if  module_timers.Expired("flow_rate"):
             module_timers.ReStart("flow_rate")   # Calculate flow rate every 60 seconds
             now = ticks_ms()
@@ -166,15 +184,23 @@ try:
             module_timers.ReStart("heartbeat")
             voltage = GetVsys()
             debug_string = f"vsys voltage: {voltage} V"
+            temps = temperatures.get_cached_temperatures()
+            print(f"\ntemperaturesx: {temps}")
             print("debug_string: ",debug_string)
             print("sending heartbeat")
-            post({"meter_id": METER_ID, "heartbeat":"1"}, led_state_error_mode)
+            post({
+                    "meter_id": METER_ID, 
+                    "heartbeat":"1",
+                    "temperatures" : temps 
+                    }, 
+                    led_state_error_mode)
             post({
                     "meter_id"    : METER_ID, 
                     "message_type": "diagnostics",
                     "vsys_voltage": "4.6",
                     "wifi_rssi"   : -97
-                    }, led_state_error_mode)
+                    }, 
+                    led_state_error_mode)
 
         command = check_commands()
         if command is not None:
